@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Expense Dashboard</title>
+  <style>
+    table, th, td {
+      border: 1px solid #aaa;
+      border-collapse: collapse;
+      padding: 8px;
+    }
+    #chart {
+      width: 500px;
+      height: 300px;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <h2>Welcome to Your Dashboard</h2>
+
+  <table id="expenseTable">
+    <thead>
+      <tr>
+        <th>Category</th>
+        <th>Amount</th>
+        <th>Date</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <br>
+  <h3>Category-wise Expense Chart</h3>
+  <canvas id="chart"></canvas>
+
+  <script>
+    const tableBody = document.querySelector("#expenseTable tbody");
+
+    async function loadExpenses() {
+      const response = await fetch('/api/expenses');
+      const expenses = await response.json();
+
+      tableBody.innerHTML = '';
+      const categoryMap = {};
+
+      expenses.forEach(expense => {
+        const row = document.createElement("tr");
+        row.innerHTML = `
+          <td>${expense.category}</td>
+          <td>${expense.amount}</td>
+          <td>${expense.date}</td>
+          <td>
+            <button onclick="deleteExpense(${expense.id})">Delete</button>
+            <button onclick="editExpense(${expense.id}, '${expense.category}', ${expense.amount}, '${expense.date}')">Update</button>
+          </td>
+        `;
+        tableBody.appendChild(row);
+
+        // Group by category
+        categoryMap[expense.category] = (categoryMap[expense.category] || 0) + expense.amount;
+      });
+
+      renderChart(categoryMap);
+    }
+
+    async function deleteExpense(id) {
+      if (confirm("Are you sure you want to delete this expense?")) {
+        await fetch(`/api/expense/delete/${id}`, { method: 'DELETE' });
+        loadExpenses();
+      }
+    }
+
+    function editExpense(id, category, amount, date) {
+      const newCategory = prompt("Edit category:", category);
+      const newAmount = prompt("Edit amount:", amount);
+      const newDate = prompt("Edit date (YYYY-MM-DD):", date);
+
+      fetch(`/api/expense/update/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: newCategory,
+          amount: parseFloat(newAmount),
+          date: newDate
+        })
+      }).then(() => loadExpenses());
+    }
+
+    function renderChart(data) {
+      const ctx = document.getElementById('chart').getContext('2d');
+      if (window.pieChart) window.pieChart.destroy(); // Reset previous
+
+      window.pieChart = new Chart(ctx, {
+        type: 'pie',
+        data: {
+          labels: Object.keys(data),
+          datasets: [{
+            label: 'Expenses',
+            data: Object.values(data),
+            backgroundColor: ['#f88', '#8f8', '#88f', '#ff8', '#8ff']
+          }]
+        }
+      });
+    }
+
+    // Load on page load
+    loadExpenses();
+  </script>
+</body>
+</html>

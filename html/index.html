@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Expense Tracker</title>
+    <link rel="stylesheet" href="../css/index.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      /* Smooth page fade-in */
+      body {
+        opacity: 0;
+        transition: opacity 0.5s ease-in-out;
+      }
+      body.loaded {
+        opacity: 1;
+      }
+
+      /* Fade-in for sections */
+      .fade-in {
+        opacity: 0;
+        transform: translateY(20px);
+        transition: opacity 0.6s ease, transform 0.6s ease;
+      }
+      .fade-in.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- Sidebar Menu -->
+    <div class="menu-trigger">
+      <div class="bars"><span></span><span></span><span></span></div>
+      <p>MENU</p>
+      <div class="menu">
+        <ul>
+          <li>
+            <p><a href="./index.html">Dashboard</a></p>
+          </li>
+          <li>
+            <p><a href="./expenses.html">Expenses</a></p>
+          </li>
+          <li>
+            <p><a href="./income.html">Income</a></p>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Grid Layout -->
+    <div id="cssportal-grid">
+      <div id="div1" class="fade-in">
+        <h1>Expense-Tracker.com</h1>
+      </div>
+
+      <div id="dashboard" class="fade-in">
+        <div id="div2" class="box income">
+          <h2>Total Income</h2>
+          <p id="income-value">$0</p>
+        </div>
+        <div id="div3" class="box expense">
+          <h2>Total Expense</h2>
+          <p id="expense-value">$0</p>
+        </div>
+        <div id="div4" class="box balance">
+          <h2>Current Balance</h2>
+          <p id="balance-value">$0</p>
+        </div>
+      </div>
+
+      <div id="div-container">
+        <div id="div5" class="fade-in">
+          <h2>Recent Transactions</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Amount</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody id="transactions-body"></tbody>
+          </table>
+        </div>
+        <div id="div6" class="fade-in">
+          <h2>Balance (Last 5 Days)</h2>
+          <canvas id="balanceChart" width="600" height="300"></canvas>
+        </div>
+      </div>
+
+      <div id="div-container1">
+        <div id="div7" class="fade-in">
+          <h2>Income vs Expense vs Balance Pie Chart</h2>
+          <canvas id="summaryPieChart" width="200px" height="200px"></canvas>
+        </div>
+        <div id="div8" class="fade-in">
+          <!-- Latest Expense Entries -->
+          <h2>Latest Expense Entries</h2>
+          <div class="table-container">
+            <table class="fixed-header">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Amount</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+            </table>
+            <div class="table-body-scroll">
+              <table>
+                <tbody id="transactions-body-expense"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Latest Income Entries -->
+          <h2 style="margin-top: 30px">Latest Income Entries</h2>
+          <div class="table-container">
+            <table class="fixed-header">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Amount</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+            </table>
+            <div class="table-body-scroll">
+              <table>
+                <tbody id="transactions-body-income"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- JS Section -->
+    <script>
+      // Page Fade-In on Load
+      window.addEventListener("load", () => {
+        document.body.classList.add("loaded");
+
+        // Fade-in sections
+        const observer = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("visible");
+            }
+          });
+        });
+        document
+          .querySelectorAll(".fade-in")
+          .forEach((el) => observer.observe(el));
+      });
+
+      // Fetch Summary
+      function animateValue(id, start, end, duration) {
+        const el = document.getElementById(id);
+        let startTimestamp = null;
+
+        const step = (timestamp) => {
+          if (!startTimestamp) startTimestamp = timestamp;
+          const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+          const value = (progress * (end - start) + start).toFixed(2);
+          el.textContent = "$" + value;
+          if (progress < 1) {
+            window.requestAnimationFrame(step);
+          }
+        };
+
+        window.requestAnimationFrame(step);
+      }
+
+      // Fetch and animate summary data
+      fetch("http://localhost:8080/api/summary")
+        .then((res) => res.json())
+        .then((data) => {
+          animateValue("income-value", 0, data.income, 1500);
+          animateValue("expense-value", 0, data.expense, 1500);
+          animateValue("balance-value", 0, data.balance, 1500);
+        })
+        .catch((err) => console.error("Error fetching summary:", err));
+
+      // Recent Transactions
+      fetch("http://localhost:8080/api/recent-transactions")
+        .then((res) => res.json())
+        .then((data) => {
+          const tbody = document.getElementById("transactions-body");
+          data.forEach((tx) => {
+            const row = document.createElement("tr");
+            row.innerHTML = `
+            <td>${tx.category}</td>
+            <td class="amount ${tx.amount < 0 ? "expense" : "income"}">
+              ${Math.abs(tx.amount).toFixed(2)}
+            </td>
+            <td>${tx.date}</td>
+          `;
+            tbody.appendChild(row);
+          });
+        })
+        .catch((err) => console.error("Failed to load transactions:", err));
+
+      // Latest Expenses (10)
+      fetch("http://localhost:8080/api/expenses")
+        .then((res) => res.json())
+        .then((data) => {
+          const limited = data.slice(0, 10);
+          const tbody = document.getElementById("transactions-body2");
+          limited.forEach((tx) => {
+            const row = document.createElement("tr");
+            row.innerHTML = `
+            <td>${tx.category}</td>
+            <td>${tx.amount}</td>
+            <td>${tx.date}</td>
+          `;
+            tbody.appendChild(row);
+          });
+        })
+        .catch((err) => console.error("Error fetching expenses:", err));
+
+      // Bar Chart
+      fetch("http://localhost:8080/api/balance-history")
+        .then((res) => res.json())
+        .then((data) => {
+          const ctx = document.getElementById("balanceChart").getContext("2d");
+          new Chart(ctx, {
+            type: "bar",
+            data: {
+              labels: data.map((entry) => entry.txn_date),
+              datasets: [
+                {
+                  label: "Daily Balance",
+                  data: data.map((entry) => entry.net_amount),
+                  backgroundColor: "rgba(0, 123, 255, 0.6)",
+                  borderColor: "#007bff",
+                  borderWidth: 1,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              plugins: { legend: { position: "top" } },
+              scales: {
+                x: { title: { display: true, text: "Date" } },
+                y: {
+                  beginAtZero: true,
+                  title: { display: true, text: "Balance ($)" },
+                },
+              },
+            },
+          });
+        })
+        .catch((err) => console.error("Error loading balance history:", err));
+
+      // Pie Chart
+      fetch("http://localhost:8080/api/summary")
+        .then((res) => res.json())
+        .then((data) => {
+          const ctx = document
+            .getElementById("summaryPieChart")
+            .getContext("2d");
+          new Chart(ctx, {
+            type: "pie",
+            data: {
+              labels: ["Income", "Expense", "Balance"],
+              datasets: [
+                {
+                  data: [data.income, data.expense, data.balance],
+                  backgroundColor: [
+                    "rgba(75, 192, 192, 0.7)",
+                    "rgba(255, 99, 132, 0.7)",
+                    "rgba(54, 162, 235, 0.7)",
+                  ],
+                  borderColor: [
+                    "rgba(75, 192, 192, 1)",
+                    "rgba(255, 99, 132, 1)",
+                    "rgba(54, 162, 235, 1)",
+                  ],
+                  borderWidth: 0.5,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: true,
+              plugins: {
+                legend: { position: "left" },
+                title: { display: true },
+              },
+            },
+          });
+        })
+        .catch((err) => console.error("Error loading pie chart:", err));
+
+      // Fetch and render latest 20 expenses
+      fetch("http://localhost:8080/api/expenses")
+        .then((res) => res.json())
+        .then((data) => {
+          const latest20 = data
+            .sort((a, b) => new Date(b.date) - new Date(a.date))
+            .slice(0, 20);
+          const tbody = document.getElementById("transactions-body-expense");
+          tbody.innerHTML = "";
+
+          latest20.forEach((tx) => {
+            const row = document.createElement("tr");
+            row.innerHTML = `
+        <td>${tx.category}</td>
+        <td>$${tx.amount.toFixed(2)}</td>
+        <td>${tx.date}</td>
+      `;
+            tbody.appendChild(row);
+          });
+        })
+        .catch((err) => console.error("Error fetching expenses:", err));
+
+      // Fetch and render latest 20 income entries
+      fetch("http://localhost:8080/api/income/view_all/")
+        .then((res) => res.json())
+        .then((data) => {
+          const latest20 = data
+            .sort((a, b) => new Date(b.date) - new Date(a.date))
+            .slice(0, 20);
+          const tbody = document.getElementById("transactions-body-income");
+          tbody.innerHTML = "";
+
+          latest20.forEach((tx) => {
+            const row = document.createElement("tr");
+            row.innerHTML = `
+        <td>${tx.category}</td>
+        <td>$${tx.amount.toFixed(2)}</td>
+        <td>${tx.date}</td>
+      `;
+            tbody.appendChild(row);
+          });
+        })
+        .catch((err) => console.error("Error fetching income:", err));
+    </script>
+  </body>
+</html>
